@@ -23,7 +23,12 @@ function shopSlug(host, root) {
 }
 
 const C = window.CONFIG;
-const slug = shopSlug(location.host, C.ROOT_DOMAIN);
+// Subdomains work only on your own domain. Anywhere else, shops open as ?shop=name.
+const rootName = C.ROOT_DOMAIN.replace(/:\d+$/, "");
+const onOwnDomain = location.hostname === rootName || location.hostname.endsWith("." + rootName);
+const asked = new URLSearchParams(location.search).get("shop");
+const slug = shopSlug(location.host, C.ROOT_DOMAIN) || (asked === null ? shopSlug(location.host, C.ROOT_DOMAIN) : /^[a-z0-9-]{3,32}$/.test(asked) ? asked : null);
+const siteUrl = (name) => onOwnDomain ? `${location.protocol}//${name}.${C.ROOT_DOMAIN}` : `${location.origin}${location.pathname}?shop=${name}`;
 let db;
 
 const friendly = (e) => e.code === "23505" ? "That name or address is already taken."
@@ -145,9 +150,11 @@ async function dashboard() {
   const products = check(await db.from("products").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }));
   const orders = check(await db.from("orders").select("*, order_items(product_name,qty)").eq("shop_id", shopId)
     .order("created_at", { ascending: false }).limit(50));
-  const site = `${location.protocol}//${shop.slug}.${C.ROOT_DOMAIN}`;
+  const site = siteUrl(shop.slug);
+  const billing = await billingCard(shopId);
   show(html`<div class="row"><h1>${shop.name}</h1><button data-click="logout">Log out</button></div>
     <p>${shop.published ? html`<a href="${site}" target="_blank">${site}</a>` : "Not published yet. Tick Published below."}</p>
+    ${billing}
     <form data-do="updateShop" class="card"><h2>Website</h2>
       <input name="name" value="${shop.name}" required>
       <label>Colour<input name="theme_color" type="color" value="${shop.theme_color}"></label>
@@ -185,6 +192,90 @@ submits.addCategory = (f) => save(db.from("categories").insert({ shop_id: shopId
 submits.addProduct = (f) => save(db.from("products").insert({ shop_id: shopId, name: f.get("name").trim(), price_paise: paise(f), category_id: f.get("category_id") || null, image_url: f.get("image_url") || null }));
 submits.updateProduct = (f) => save(db.from("products").update({ price_paise: paise(f), active: f.get("active") === "on" }).eq("id", f.get("id")).eq("shop_id", shopId));
 submits.orderStatus = (f) => save(db.from("orders").update({ status: f.get("status") }).eq("id", f.get("id")).eq("shop_id", shopId));
+
+/* ---------- Subscription ---------- */
+const DAY = 86400000;
+const day = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+
+// Returns nothing if upgrade.sql has not been run yet, so the dashboard keeps working.
+async function billingCard(id) {
+  const sub = (await db.from("subscriptions").select("*").eq("shop_id", id).maybeSingle()).data;
+  if (!sub) return "";
+  const plans = check(await db.from("plans").select("*").order("monthly_paise"));
+  const settings = check(await db.from("settings").select("*").maybeSingle());
+  const admin = (await db.rpc("is_admin")).data;
+  const left = new Date(sub.ends_at) - Date.now();
+  const graceEnd = new Date(sub.ends_at).getTime() + settings.grace_days * DAY;
+  const warning = left <= 0 && Date.now() >= graceEnd ? "Expired. Your shop website is hidden until you renew. Your data is safe."
+    : left <= 0 ? `Expired. Renew before ${day(graceEnd)} to keep your website online.`
+    : left < 7 * DAY ? `Renew soon: your plan ends on ${day(sub.ends_at)}.` : "";
+  return html`<div class="card"><h2>Subscription</h2>
+    <p>Plan: <b>${plans.find((p) => p.id === sub.plan_id)?.name}</b> · valid until ${day(sub.ends_at)}</p>
+    ${warning ? html`<p class="error">${warning}</p>` : ""}
+    <div class="grid">${plans.map((p) => html`<div class="card"><b>${p.name}</b><p>${p.features}</p>
+      <button data-click="pay" data-plan="${p.id}" data-period="month">${rupees(p.monthly_paise)} / month</button>
+      <p></p><button data-click="pay" data-plan="${p.id}" data-period="year">${rupees(p.yearly_paise)} / year</button></div>`)}</div>
+    ${admin ? html`<p><button data-click="admin">Admin panel</button></p>` : ""}</div>`;
+}
+
+async function api(path, body, token) {
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error || "Payment is not set up yet.");
+  return out;
+}
+const loadScript = (src) => new Promise((ok, fail) => {
+  const s = document.createElement("script");
+  s.src = src; s.onload = ok; s.onerror = () => fail(new Error("Could not load Razorpay."));
+  document.head.append(s);
+});
+clicks.pay = async ({ plan, period }) => {
+  try {
+    const { data: { session } } = await db.auth.getSession();
+    const order = await api("/api/create-order", { plan_id: plan, period }, session.access_token);
+    if (!window.Razorpay) await loadScript("https://checkout.razorpay.com/v1/checkout.js");
+    new window.Razorpay({
+      key: order.key, order_id: order.order_id, amount: order.amount, currency: "INR",
+      name: "Buildora", description: `${order.plan} plan`, prefill: { email: session.user.email },
+      handler: async (paid) => {
+        try { await api("/api/verify", paid); alert("Payment successful."); await dashboard(); }
+        catch (err) { alert(err.message); }
+      },
+    }).open();
+  } catch (err) { alert(err.message); }
+};
+
+/* ---------- Platform admin ---------- */
+async function adminView() {
+  const plans = check(await db.from("plans").select("*").order("monthly_paise"));
+  const settings = check(await db.from("settings").select("*").maybeSingle());
+  const shops = check(await db.from("shops").select("id,name,slug"));
+  const subs = check(await db.from("subscriptions").select("*"));
+  const payments = check(await db.from("payments").select("*").order("created_at", { ascending: false }).limit(50));
+  const name = (id) => shops.find((s) => s.id === id)?.name;
+  show(html`<div class="row"><h1>Admin</h1><button data-click="back">Back</button></div>
+    ${plans.map((p) => html`<form data-do="plan" class="card"><input type="hidden" name="id" value="${p.id}">
+      <label>Name<input name="name" value="${p.name}" required></label>
+      <label>₹ per month<input name="monthly" type="number" min="1" step="0.01" value="${p.monthly_paise / 100}" required></label>
+      <label>₹ per year<input name="yearly" type="number" min="1" step="0.01" value="${p.yearly_paise / 100}" required></label>
+      <label>Product limit (empty = unlimited)<input name="limit" type="number" min="1" value="${p.product_limit}"></label>
+      <label>Features<input name="features" value="${p.features}"></label><button>Save plan</button></form>`)}
+    <form data-do="settings" class="card">
+      <label>Free trial days<input name="trial" type="number" min="0" max="365" value="${settings.trial_days}" required></label>
+      <label>Grace days after expiry<input name="grace" type="number" min="0" max="90" value="${settings.grace_days}" required></label>
+      <button>Save</button></form>
+    <div class="card"><h2>Shops (${shops.length})</h2>${subs.map((s) => html`<form data-do="sub" class="card">
+      <input type="hidden" name="id" value="${s.shop_id}"><b>${name(s.shop_id)}</b>
+      <select name="plan">${plans.map((p) => html`<option value="${p.id}" ${p.id === s.plan_id ? "selected" : ""}>${p.name}</option>`)}</select>
+      <input name="ends" type="date" value="${s.ends_at.slice(0, 10)}" required><button>Save</button></form>`)}</div>
+    <div class="card"><h2>Payments</h2>${payments.map((p) => html`<p>${day(p.created_at)} · ${name(p.shop_id)} · ${rupees(p.amount_paise)} · ${p.status}</p>`)}</div>`);
+}
+clicks.admin = adminView;
+clicks.back = dashboard;
+const adminSave = async (query) => { check(await query); alert("Saved"); await adminView(); };
+submits.plan = (f) => adminSave(db.from("plans").update({ name: f.get("name"), monthly_paise: Math.round(f.get("monthly") * 100), yearly_paise: Math.round(f.get("yearly") * 100), product_limit: f.get("limit") ? Number(f.get("limit")) : null, features: f.get("features") }).eq("id", f.get("id")));
+submits.settings = (f) => adminSave(db.from("settings").update({ trial_days: Number(f.get("trial")), grace_days: Number(f.get("grace")) }).eq("id", true));
+submits.sub = (f) => adminSave(db.from("subscriptions").update({ plan_id: f.get("plan"), ends_at: f.get("ends") + "T23:59:59+05:30" }).eq("shop_id", f.get("id")));
 
 /* ---------- Start ---------- */
 (async () => {
