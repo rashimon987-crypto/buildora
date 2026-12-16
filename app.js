@@ -56,25 +56,17 @@ document.addEventListener("click", async (e) => {
 let store, cart = {}, filter = "", notice = "";
 
 async function loadStore() {
-  const shop = check(await db.from("shops").select("id,name,category,theme_color").eq("slug", slug).maybeSingle());
+  const find = (cols) => db.from("shops").select(cols).eq("slug", slug).maybeSingle();
+  let found = await find("id,name,category,theme_color,design");
+  if (found.error) found = await find("id,name,category,theme_color"); // upgrade2.sql not run yet
+  const shop = check(found);
   if (!shop) return show(html`<div class="card"><h1>Shop not found</h1><p>This shop does not exist or is not published.</p></div>`);
   const categories = check(await db.from("categories").select("id,name").eq("shop_id", shop.id).order("name"));
   const products = check(await db.from("products").select("id,name,price_paise,image_url,category_id")
     .eq("shop_id", shop.id).order("created_at", { ascending: false }));
   store = { shop, categories, products };
   document.title = shop.name;
-  document.documentElement.style.setProperty("--brand", shop.theme_color);
-  show(html`<div class="hero"><h1>${shop.name}</h1><p>${shop.category}</p></div>
-    <div id="list"></div>
-    <form data-do="order" id="checkout" class="card hidden">
-      <h2 id="total"></h2>
-      <input name="name" placeholder="Your name" minlength="2" maxlength="80" required>
-      <input name="phone" placeholder="10-digit mobile number" pattern="[6-9][0-9]{9}" required>
-      <textarea name="address" placeholder="Delivery address" minlength="8" maxlength="400" required></textarea>
-      <button>Place order (pay on delivery)</button>
-    </form>
-    <p id="notice"></p>`);
-  drawCart();
+  renderStore();
 }
 
 // Only the list and total are redrawn, so what the customer typed stays in the form.
@@ -157,9 +149,8 @@ async function dashboard() {
     ${billing}
     <form data-do="updateShop" class="card"><h2>Website</h2>
       <input name="name" value="${shop.name}" required>
-      <label>Colour<input name="theme_color" type="color" value="${shop.theme_color}"></label>
-      <label><input type="checkbox" name="published" style="width:auto" ${shop.published ? "checked" : ""}> Published</label>
-      <div><button>Save</button></div></form>
+            <label><input type="checkbox" name="published" style="width:auto" ${shop.published ? "checked" : ""}> Published</label>
+      <div><button>Save</button> <button type="button" data-click="editor">🎨 Design editor</button></div></form>
     <div class="card"><h2>Categories</h2><p>${categories.map((c) => c.name).join(", ") || "None yet"}</p>
       <form data-do="addCategory" class="row"><input name="name" placeholder="New category" required><button>Add category</button></form></div>
     <div class="card"><h2>Products</h2>
@@ -167,7 +158,7 @@ async function dashboard() {
         <input name="name" placeholder="Product name" required>
         <input name="price" type="number" min="1" step="0.01" placeholder="Price in ₹" required>
         <select name="category_id"><option value="">No category</option>${categories.map((c) => html`<option value="${c.id}">${c.name}</option>`)}</select>
-        <input name="image_url" type="url" pattern="https://.*" placeholder="Photo link (https://…), optional">
+        <label>Photo (optional)<input name="photo" type="file" accept="image/*"></label>
         <button>Add product</button></form>
       ${products.map((p) => html`<form data-do="updateProduct" class="row">
         <input type="hidden" name="id" value="${p.id}"><b style="flex:1">${p.name}</b>
@@ -187,9 +178,13 @@ async function dashboard() {
 const save = async (query) => { check(await query); await dashboard(); };
 const paise = (f) => Math.round(Number(f.get("price")) * 100);
 submits.createShop = (f) => save(db.from("shops").insert({ slug: f.get("slug").trim().toLowerCase(), name: f.get("name").trim(), category: f.get("category") }));
-submits.updateShop = (f) => save(db.from("shops").update({ name: f.get("name").trim(), theme_color: f.get("theme_color"), published: f.get("published") === "on" }).eq("id", shopId));
+submits.updateShop = (f) => save(db.from("shops").update({ name: f.get("name").trim(), published: f.get("published") === "on" }).eq("id", shopId));
 submits.addCategory = (f) => save(db.from("categories").insert({ shop_id: shopId, name: f.get("name").trim() }));
-submits.addProduct = (f) => save(db.from("products").insert({ shop_id: shopId, name: f.get("name").trim(), price_paise: paise(f), category_id: f.get("category_id") || null, image_url: f.get("image_url") || null }));
+submits.addProduct = async (f) => {
+  const photo = f.get("photo");
+  const image_url = photo && photo.size ? await uploadPhoto(photo) : null;
+  await save(db.from("products").insert({ shop_id: shopId, name: f.get("name").trim(), price_paise: paise(f), category_id: f.get("category_id") || null, image_url }));
+};
 submits.updateProduct = (f) => save(db.from("products").update({ price_paise: paise(f), active: f.get("active") === "on" }).eq("id", f.get("id")).eq("shop_id", shopId));
 submits.orderStatus = (f) => save(db.from("orders").update({ status: f.get("status") }).eq("id", f.get("id")).eq("shop_id", shopId));
 
@@ -278,11 +273,12 @@ submits.settings = (f) => adminSave(db.from("settings").update({ trial_days: Num
 submits.sub = (f) => adminSave(db.from("subscriptions").update({ plan_id: f.get("plan"), ends_at: f.get("ends") + "T23:59:59+05:30" }).eq("shop_id", f.get("id")));
 
 /* ---------- Start ---------- */
-(async () => {
+addEventListener("DOMContentLoaded", async () => {
+  if (new URLSearchParams(location.search).has("preview") && parent !== window) return startPreview();
   if (slug === null) return show(html`<div class="card"><h1>Shop not found</h1></div>`);
   if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY) return show(html`<div class="card"><h1>Setup needed</h1><p>Add your Supabase URL and anon key in config.js.</p></div>`);
   if (!window.supabase) return show(html`<div class="card">Could not load. Check your internet and refresh.</div>`);
   db = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, slug ? { auth: { persistSession: false } } : {});
   try { await (slug ? loadStore() : dashboard()); }
   catch (err) { show(html`<div class="card error">${err.message}</div>`); }
-})();
+});
