@@ -62,27 +62,32 @@ function renderStore() {
   document.body.className = `site btn-${d.buttons} hero-${d.hero} card-${d.card} cols-${d.columns}${d.animate ? " animate" : ""}`;
   const visible = d.sections.filter((s) => s.visible);
   const block = (s) => {
-    if (s.type === "banner") return html`<section id="s-banner" class="hero">
+    if (s.type === "banner") return html`<section id="s-banner" data-view="home" class="hero">
       <div><span class="icon">${TEMPLATES[d.template].icon}</span><h1>${s.title}</h1><p>${s.text}</p></div>
       ${s.image ? html`<img src="${s.image}" alt="">` : ""}</section>`;
-    if (s.type === "products") return html`<section id="s-products"><h2>${s.title}</h2><div id="list"></div></section>`;
-    return html`<section id="s-${s.type}" class="${s.type === "offer" ? "offer" : "card"}"><h2>${s.title}</h2>
+    if (s.type === "products") return html`<section id="s-products" data-view="home products"><h2>${s.title}</h2><div id="list"></div></section>`;
+    return html`<section id="s-${s.type}" data-view="${s.type === "offer" ? "home" : "home contact"}" class="${s.type === "offer" ? "offer" : "card"}"><h2>${s.title}</h2>
       <p style="white-space:pre-line">${s.text}</p>${s.image ? html`<img class="wide" src="${s.image}" alt="">` : ""}</section>`;
   };
   show(html`${d.menu ? html`<nav><b>${shop.name}</b>${visible.filter((s) => s.type !== "banner").map((s) =>
       html`<button data-click="goto" data-id="${s.type}">${s.title || LABELS[s.type]}</button>`)}</nav>` : ""}
     ${visible.map(block)}
-    <form data-do="order" id="checkout" class="card hidden">
+    <div data-view="contact" class="card">${shop.whatsapp ? html`<a class="btn wa" href="https://wa.me/91${shop.whatsapp}" target="_blank">Chat on WhatsApp</a>
+      <a class="btn" href="tel:+91${shop.whatsapp}">Call ${shop.whatsapp}</a>` : html`<p>Contact details coming soon.</p>`}</div>
+    <p data-view="cart" id="empty">Your cart is empty. Add products first.</p>
+    <form data-do="order" data-view="cart" id="checkout" class="card hidden">
       <h2 id="total"></h2>
       <input name="name" placeholder="Your name" minlength="2" maxlength="80" required>
-      <input name="phone" placeholder="10-digit mobile number" pattern="[6-9][0-9]{9}" required>
-      <textarea name="address" placeholder="Delivery address" minlength="8" maxlength="400" required></textarea>
-      <button>Place order (pay on delivery)</button>
+      <input name="phone" placeholder="10-digit mobile number" inputmode="tel" required>
+      <textarea name="address" placeholder="House name, street, place, PIN code" minlength="8" maxlength="400" required></textarea>
+      <button>${shop.whatsapp ? "Order on WhatsApp" : "Place order (pay on delivery)"}</button>
     </form>
-    <p id="notice"></p>`);
+    <div data-view="cart" id="notice"></div>`);
+  appTabs("store");
+  appManifest(shop.name, d.primary, slug);
   drawCart();
 }
-clicks.goto = ({ id }) => document.getElementById("s-" + id)?.scrollIntoView({ behavior: "smooth" });
+clicks.goto = ({ id }) => { clicks.tab({ id: "home" }); document.getElementById("s-" + id)?.scrollIntoView({ behavior: "smooth" }); };
 
 /* ---------- Preview frame ---------- */
 function startPreview() {
@@ -117,6 +122,7 @@ function drawEditor() {
   const select = (key, label, list) => html`<label>${label}<select data-edit="${key}">${list.map((v) => html`<option ${d[key] === v ? "selected" : ""}>${v}</option>`)}</select></label>`;
   const color = (key, label) => html`<label>${label}<input type="color" data-edit="${key}" value="${d[key]}"></label>`;
   const toggle = (key, label) => html`<label><input type="checkbox" data-edit="${key}" style="width:auto" ${d[key] ? "checked" : ""}> ${label}</label><br>`;
+  appTabs(null);
   document.body.className = "editing";
   show(html`<div class="row"><button data-click="closeEditor">Back</button><button data-click="publish">Publish design</button></div>
     <div class="editor"><div>
