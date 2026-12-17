@@ -79,3 +79,12 @@ body[data-tab=orders] [data-view]:not([data-view~=orders]){display:none}
 .wa{background:#15803d;margin:4px 0}
 @media(max-width:699px){.site main nav button{display:none}}
 body.busy::after{content:"Please wait…";position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#1f1633;color:#fff;padding:8px 18px;border-radius:99px;z-index:30}
+#chatlog{max-height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.msg{background:#f1ecfb;border-radius:12px;padding:8px 12px;max-width:85%;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.mine{background:#dcfce7;align-self:flex-end}
+.msg small{display:block;opacity:.6;font-size:.7rem}
+body[data-tab=chat] [data-view]:not([data-view~=chat]),
+body[data-tab=shops] [data-view]:not([data-view~=shops]),
+body[data-tab=plans] [data-view]:not([data-view~=plans]),
+body[data-tab=templates] [data-view]:not([data-view~=templates]),
+body[data-tab=settings] [data-view]:not([data-view~=settings]){display:none}
