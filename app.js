@@ -96,7 +96,7 @@ submits.order = async (f, form) => {
     p_slug: slug, p_name: f.get("name"), p_phone: f.get("phone"), p_address: f.get("address"),
     p_items: Object.entries(cart).filter(([, q]) => q > 0).map(([product_id, qty]) => ({ product_id, qty })),
   });
-  if (error) throw new Error("Could not place the order. Check your details and try again.");
+  if (error) throw new Error(error.message.startsWith("Too many") ? error.message : "Could not place the order. Check your details and try again.");
   cart = {}; form.reset();
   notice = "Order placed. Reference: " + String(data).slice(0, 8);
   drawCart();
@@ -112,6 +112,7 @@ function loginView() {
       <input name="email" type="email" placeholder="Email" required>
       <input name="password" type="password" placeholder="Password (8+ characters)" minlength="8" required>
       <div class="row"><button name="mode" value="login">Log in</button><button name="mode" value="signup">Sign up</button></div>
+      <p><button type="button" data-click="forgot">Forgot password?</button></p>
     </form>`);
 }
 submits.auth = async (f) => {
@@ -120,6 +121,22 @@ submits.auth = async (f) => {
     const data = check(await db.auth.signUp({ ...creds, options: { emailRedirectTo: location.origin } }));
     if (!data.session) return alert("Check your email to confirm, then log in.");
   } else check(await db.auth.signInWithPassword(creds));
+  await dashboard();
+};
+clicks.forgot = async () => {
+  const email = document.querySelector("[name=email]").value.trim();
+  if (!email) return alert("Type your email first, then tap Forgot password.");
+  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+  alert(error ? error.message : "Check your email for the reset link.");
+};
+function resetView() {
+  show(html`<form data-do="newPassword" class="card"><h2>Set a new password</h2>
+    <input name="password" type="password" placeholder="New password (8+ characters)" minlength="8" required><button>Save</button></form>`);
+}
+submits.newPassword = async (f) => {
+  check(await db.auth.updateUser({ password: f.get("password") }));
+  history.replaceState(null, "", location.pathname);
+  alert("Password changed.");
   await dashboard();
 };
 clicks.logout = async () => { await db.auth.signOut(); loginView(); };
@@ -146,6 +163,7 @@ async function dashboard() {
   const billing = await billingCard(shopId);
   show(html`<div class="row"><h1>${shop.name}</h1><button data-click="logout">Log out</button></div>
     <p>${shop.published ? html`<a href="${site}" target="_blank">${site}</a>` : "Not published yet. Tick Published below."}</p>
+    ${shop.suspended ? html`<p class="error">This shop is suspended by the admin. It is hidden from customers.</p>` : ""}
     ${billing}
     <form data-do="updateShop" class="card"><h2>Website</h2>
       <input name="name" value="${shop.name}" required>
@@ -244,7 +262,7 @@ clicks.pay = async ({ plan, period }) => {
 async function adminView() {
   const plans = check(await db.from("plans").select("*").order("monthly_paise"));
   const settings = check(await db.from("settings").select("*").maybeSingle());
-  const shops = check(await db.from("shops").select("id,name,slug"));
+  const shops = check(await db.from("shops").select("*"));
   const subs = check(await db.from("subscriptions").select("*"));
   const payments = check(await db.from("payments").select("*").order("created_at", { ascending: false }).limit(50));
   const name = (id) => shops.find((s) => s.id === id)?.name;
@@ -262,9 +280,25 @@ async function adminView() {
     <div class="card"><h2>Shops (${shops.length})</h2>${subs.map((s) => html`<form data-do="sub" class="card">
       <input type="hidden" name="id" value="${s.shop_id}"><b>${name(s.shop_id)}</b>
       <select name="plan">${plans.map((p) => html`<option value="${p.id}" ${p.id === s.plan_id ? "selected" : ""}>${p.name}</option>`)}</select>
-      <input name="ends" type="date" value="${s.ends_at.slice(0, 10)}" required><button>Save</button></form>`)}</div>
+      <input name="ends" type="date" value="${s.ends_at.slice(0, 10)}" required><button>Save</button>
+      ${suspendButton(shops.find((x) => x.id === s.shop_id))}</form>`)}</div>
+    ${settings.disabled_templates ? html`<form data-do="templates" class="card"><h2>Templates</h2>${Object.keys(TEMPLATES).map((t) =>
+      html`<label><input type="checkbox" name="on" value="${t}" style="width:auto" ${settings.disabled_templates.includes(t) ? "" : "checked"}> ${t}</label><br>`)}
+      <button>Save templates</button></form>` : ""}
     <div class="card"><h2>Payments</h2>${payments.map((p) => html`<p>${day(p.created_at)} · ${name(p.shop_id)} · ${rupees(p.amount_paise)} · ${p.status}</p>`)}</div>`);
 }
+const suspendButton = (shop) => shop?.suspended === undefined ? "" :
+  html`<button type="button" data-click="suspend" data-id="${shop.id}" data-on="${shop.suspended ? "" : "1"}">${shop.suspended ? "Restore shop" : "Suspend shop"}</button>`;
+clicks.suspend = async ({ id, on }) => {
+  if (on && !confirm("Hide this shop from customers?")) return;
+  const { error } = await db.rpc("admin_suspend", { p_shop: id, p_on: !!on });
+  if (error) return alert(error.message);
+  await adminView();
+};
+submits.templates = (f) => {
+  const on = f.getAll("on");
+  return adminSave(db.from("settings").update({ disabled_templates: Object.keys(TEMPLATES).filter((t) => !on.includes(t)) }).eq("id", true));
+};
 clicks.admin = adminView;
 clicks.back = dashboard;
 const adminSave = async (query) => { check(await query); alert("Saved"); await adminView(); };
@@ -278,7 +312,11 @@ addEventListener("DOMContentLoaded", async () => {
   if (slug === null) return show(html`<div class="card"><h1>Shop not found</h1></div>`);
   if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY) return show(html`<div class="card"><h1>Setup needed</h1><p>Add your Supabase URL and anon key in config.js.</p></div>`);
   if (!window.supabase) return show(html`<div class="card">Could not load. Check your internet and refresh.</div>`);
+  const recovering = location.hash.includes("type=recovery");
   db = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, slug ? { auth: { persistSession: false } } : {});
-  try { await (slug ? loadStore() : dashboard()); }
+  try {
+    if (recovering) { await db.auth.getSession(); return resetView(); }
+    await (slug ? loadStore() : dashboard());
+  }
   catch (err) { show(html`<div class="card error">${err.message}</div>`); }
 });
