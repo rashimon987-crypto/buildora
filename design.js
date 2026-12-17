@@ -107,6 +107,8 @@ clicks.editor = async () => {
   const categories = check(await db.from("categories").select("id,name").eq("shop_id", shopId).order("name"));
   const products = check(await db.from("products").select("id,name,price_paise,image_url,category_id").eq("shop_id", shopId).eq("active", true));
   edit = { shop, categories, products, design: cleanDesign(shop.design, shop), device: "mobile", dirty: false };
+  const settings = (await db.from("settings").select("*").maybeSingle()).data;
+  edit.disabled = settings?.disabled_templates || [];
   drawEditor();
 };
 
@@ -118,7 +120,7 @@ function drawEditor() {
   document.body.className = "editing";
   show(html`<div class="row"><button data-click="closeEditor">Back</button><button data-click="publish">Publish design</button></div>
     <div class="editor"><div>
-      <div class="card"><h2>Template</h2><div class="row">${Object.keys(TEMPLATES).map((t) =>
+      <div class="card"><h2>Template</h2><div class="row">${Object.keys(TEMPLATES).filter((t) => !edit.disabled.includes(t)).map((t) =>
         html`<button data-click="template" data-id="${t}" style="background:${TEMPLATES[t].primary};opacity:${d.template === t ? 1 : 0.65}">${TEMPLATES[t].icon} ${t}</button>`)}</div></div>
       <div class="card"><h2>Style</h2>${color("primary", "Main colour")}${color("accent", "Second colour")}${color("bg", "Background")}
         ${select("font", "Font", FONTS)}${select("buttons", "Buttons", CHOICES.buttons)}${select("hero", "Banner layout", CHOICES.hero)}
