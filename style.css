@@ -18,9 +18,9 @@ button,.btn{background:var(--brand);color:#fff;border:0;border-radius:10px;paddi
 body.site{background:var(--bg);font-family:var(--font),system-ui,sans-serif}
 .site main{max-width:1100px}
 .site section{margin:16px 0}
-.site nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.site nav b{margin-right:auto;font-size:1.2rem}
-.site nav button{background:transparent;color:var(--brand);padding:6px 10px}
+.site main nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.site main nav b{margin-right:auto;font-size:1.2rem}
+.site main nav button{background:transparent;color:var(--brand);padding:6px 10px}
 .site .hero{display:flex;gap:16px;flex-direction:column;justify-content:center;align-items:center;background:linear-gradient(120deg,var(--brand),var(--accent))}
 .hero-left .hero{align-items:flex-start;text-align:left}
 .site .hero img{max-width:360px;aspect-ratio:4/3}
@@ -60,3 +60,21 @@ img.wide{aspect-ratio:16/9}
   .editor{display:grid;grid-template-columns:340px minmax(0,1fr)}
   .preview{position:sticky;top:8px;align-self:start}
 }
+
+/* App-style bottom buttons */
+body[data-tab]{padding-bottom:80px}
+#tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:1px solid #ece6f8;z-index:20;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+#tabs:empty{display:none}
+#tabs button{flex:1;background:none;color:#6b6280;border-radius:10px;padding:4px;font-size:.75rem;position:relative}
+#tabs button span{display:block;font-size:1.35rem}
+#tabs button.on{color:var(--brand);font-weight:700}
+#badge{position:absolute;top:0;left:56%;background:var(--brand);color:#fff;border-radius:99px;padding:0 6px}
+#badge:empty{display:none}
+body[data-tab=home] [data-view]:not([data-view~=home]),
+body[data-tab=products] [data-view]:not([data-view~=products]),
+body[data-tab=cart] [data-view]:not([data-view~=cart]),
+body[data-tab=contact] [data-view]:not([data-view~=contact]),
+body[data-tab=shop] [data-view]:not([data-view~=shop]),
+body[data-tab=orders] [data-view]:not([data-view~=orders]){display:none}
+.wa{background:#15803d;margin:4px 0}
+@media(max-width:699px){.site main nav button{display:none}}
