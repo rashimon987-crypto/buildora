@@ -1,5 +1,6 @@
 "use strict";
 const app = document.getElementById("app");
+const ADMIN = document.body.dataset.page === "admin"; // admin.html
 const CATEGORIES = ["fashion", "grocery", "bakery", "electronics", "mobile", "footwear", "cosmetics", "furniture", "general"];
 const rupees = (p) => "₹" + (p / 100).toLocaleString("en-IN");
 
@@ -127,6 +128,13 @@ submits.order = async (f, form) => {
 let shopId;
 
 function loginView() {
+  if (ADMIN) {
+    appTabs(null);
+    return show(html`<form data-do="auth" class="card"><h2>Buildora Admin</h2>
+      <input name="email" type="email" placeholder="Admin email" required>
+      <input name="password" type="password" placeholder="Password" minlength="8" required>
+      <button name="mode" value="login">Log in</button></form>`);
+  }
   appTabs("guest");
   appManifest("Buildora", "#7c3aed");
   show(html`<div class="hero"><h1>Buildora</h1><p>Your own shop website at yourshop.buildora.in</p></div>
@@ -170,6 +178,12 @@ clicks.logout = async () => {
 async function dashboard() {
   const { data: { session } } = await db.auth.getSession();
   if (!session) return loginView();
+  if (ADMIN) {
+    const { data, error } = await db.rpc("is_admin");
+    if (data === true) return adminView();
+    return show(html`<div class="card"><p class="error">${error ? "Run upgrade.sql in Supabase first." : "This account is not an admin."}</p>
+      <button data-click="logout">Log out</button></div>`);
+  }
   const shop = check(await db.from("shops").select("*").eq("owner_id", session.user.id).maybeSingle());
   appManifest("Buildora", "#7c3aed");
   if (!shop) {
@@ -246,10 +260,9 @@ const day = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", mon
 async function billingCard(id) {
   const sub = (await db.from("subscriptions").select("*").eq("shop_id", id).maybeSingle()).data;
   if (!sub) return "";
-  const [plans, settings, admin] = await Promise.all([
+  const [plans, settings] = await Promise.all([
     db.from("plans").select("*").order("monthly_paise").then(check),
     db.from("settings").select("*").maybeSingle().then(check),
-    db.rpc("is_admin").then((r) => r.data),
   ]);
   const left = new Date(sub.ends_at) - Date.now();
   const graceEnd = new Date(sub.ends_at).getTime() + settings.grace_days * DAY;
@@ -261,8 +274,7 @@ async function billingCard(id) {
     ${warning ? html`<p class="error">${warning}</p>` : ""}
     <div class="grid">${plans.map((p) => html`<div class="card"><b>${p.name}</b><p>${p.features}</p>
       <button data-click="pay" data-plan="${p.id}" data-period="month">${rupees(p.monthly_paise)} / month</button>
-      <p></p><button data-click="pay" data-plan="${p.id}" data-period="year">${rupees(p.yearly_paise)} / year</button></div>`)}</div>
-    ${admin ? html`<p><button data-click="admin">Admin panel</button></p>` : ""}</div>`;
+      <p></p><button data-click="pay" data-plan="${p.id}" data-period="year">${rupees(p.yearly_paise)} / year</button></div>`)}</div></div>`;
 }
 
 async function api(path, body, token) {
@@ -301,7 +313,7 @@ async function adminView() {
   const subs = check(await db.from("subscriptions").select("*"));
   const payments = check(await db.from("payments").select("*").order("created_at", { ascending: false }).limit(50));
   const name = (id) => shops.find((s) => s.id === id)?.name;
-  show(html`<div class="row"><h1>Admin</h1><button data-click="back">Back</button></div>
+  show(html`<div class="row"><h1>Buildora Admin</h1><button data-click="logout">Log out</button></div>
     ${plans.map((p) => html`<form data-do="plan" class="card"><input type="hidden" name="id" value="${p.id}">
       <label>Name<input name="name" value="${p.name}" required></label>
       <label>₹ per month<input name="monthly" type="number" min="1" step="0.01" value="${p.monthly_paise / 100}" required></label>
@@ -334,8 +346,6 @@ submits.templates = (f) => {
   const on = f.getAll("on");
   return adminSave(db.from("settings").update({ disabled_templates: Object.keys(TEMPLATES).filter((t) => !on.includes(t)) }).eq("id", true));
 };
-clicks.admin = adminView;
-clicks.back = dashboard;
 const adminSave = async (query) => { check(await query); alert("Saved"); await adminView(); };
 submits.plan = (f) => adminSave(db.from("plans").update({ name: f.get("name"), monthly_paise: Math.round(f.get("monthly") * 100), yearly_paise: Math.round(f.get("yearly") * 100), product_limit: f.get("limit") ? Number(f.get("limit")) : null, features: f.get("features") }).eq("id", f.get("id")));
 submits.settings = (f) => adminSave(db.from("settings").update({ trial_days: Number(f.get("trial")), grace_days: Number(f.get("grace")) }).eq("id", true));
