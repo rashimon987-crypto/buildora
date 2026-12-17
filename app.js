@@ -43,13 +43,19 @@ document.addEventListener("submit", async (e) => {
   const data = new FormData(form, e.submitter);
   const buttons = form.querySelectorAll("button");
   buttons.forEach((b) => (b.disabled = true));
+  document.body.classList.add("busy");
   try { await submits[form.dataset.do](data, form); }
   catch (err) { alert(err.message); }
-  finally { buttons.forEach((b) => (b.disabled = false)); }
+  finally { buttons.forEach((b) => (b.disabled = false)); document.body.classList.remove("busy"); }
 });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-click]");
-  if (b) await clicks[b.dataset.click](b.dataset);
+  if (!b) return;
+  const slow = ["logout", "editor", "admin", "back", "closeEditor", "publish"].includes(b.dataset.click);
+  if (slow) document.body.classList.add("busy");
+  try { await clicks[b.dataset.click](b.dataset); }
+  catch (err) { alert(err.message); }
+  finally { if (slow) document.body.classList.remove("busy"); }
 });
 
 /* ---------- Shop website (subdomain) ---------- */
@@ -156,7 +162,10 @@ submits.newPassword = async (f) => {
   alert("Password changed.");
   await dashboard();
 };
-clicks.logout = async () => { await db.auth.signOut(); loginView(); };
+clicks.logout = async () => {
+  try { await db.auth.signOut({ scope: "local" }); }
+  finally { location.replace(location.pathname); }
+};
 
 async function dashboard() {
   const { data: { session } } = await db.auth.getSession();
@@ -174,12 +183,14 @@ async function dashboard() {
   }
   shopId = shop.id;
   // Owners can also read other published shops, so always filter by shop_id.
-  const categories = check(await db.from("categories").select("id,name").eq("shop_id", shopId).order("name"));
-  const products = check(await db.from("products").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }));
-  const orders = check(await db.from("orders").select("*, order_items(product_name,qty)").eq("shop_id", shopId)
-    .order("created_at", { ascending: false }).limit(50));
   const site = siteUrl(shop.slug);
-  const billing = await billingCard(shopId);
+  const [categories, products, orders, billing] = await Promise.all([
+    db.from("categories").select("id,name").eq("shop_id", shopId).order("name").then(check),
+    db.from("products").select("*").eq("shop_id", shopId).order("created_at", { ascending: false }).then(check),
+    db.from("orders").select("*, order_items(product_name,qty)").eq("shop_id", shopId)
+      .order("created_at", { ascending: false }).limit(50).then(check),
+    billingCard(shopId),
+  ]);
   show(html`<div class="row"><h1>${shop.name}</h1><button data-click="logout">Log out</button></div>
     <p data-view="shop">${shop.published ? html`<a href="${site}" target="_blank">${site}</a>` : "Not published yet. Tick Published below."}</p>
     ${shop.suspended ? html`<p data-view="shop" class="error">This shop is suspended by the admin. It is hidden from customers.</p>` : ""}
@@ -235,9 +246,11 @@ const day = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", mon
 async function billingCard(id) {
   const sub = (await db.from("subscriptions").select("*").eq("shop_id", id).maybeSingle()).data;
   if (!sub) return "";
-  const plans = check(await db.from("plans").select("*").order("monthly_paise"));
-  const settings = check(await db.from("settings").select("*").maybeSingle());
-  const admin = (await db.rpc("is_admin")).data;
+  const [plans, settings, admin] = await Promise.all([
+    db.from("plans").select("*").order("monthly_paise").then(check),
+    db.from("settings").select("*").maybeSingle().then(check),
+    db.rpc("is_admin").then((r) => r.data),
+  ]);
   const left = new Date(sub.ends_at) - Date.now();
   const graceEnd = new Date(sub.ends_at).getTime() + settings.grace_days * DAY;
   const warning = left <= 0 && Date.now() >= graceEnd ? "Expired. Your shop website is hidden until you renew. Your data is safe."
@@ -334,6 +347,8 @@ addEventListener("DOMContentLoaded", async () => {
   if (slug === null) return show(html`<div class="card"><h1>Shop not found</h1></div>`);
   if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY) return show(html`<div class="card"><h1>Setup needed</h1><p>Add your Supabase URL and anon key in config.js.</p></div>`);
   if (!window.supabase) return show(html`<div class="card">Could not load. Check your internet and refresh.</div>`);
+  if (typeof renderStore !== "function" || typeof appTabs !== "function")
+    return show(html`<div class="card error">A website file is missing. Upload design.js, pwa.js and the new index.html.</div>`);
   const recovering = location.hash.includes("type=recovery");
   db = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, slug ? { auth: { persistSession: false } } : {});
   try {
