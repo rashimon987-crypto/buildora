@@ -78,3 +78,4 @@ body[data-tab=shop] [data-view]:not([data-view~=shop]),
 body[data-tab=orders] [data-view]:not([data-view~=orders]){display:none}
 .wa{background:#15803d;margin:4px 0}
 @media(max-width:699px){.site main nav button{display:none}}
+body.busy::after{content:"Please wait…";position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#1f1633;color:#fff;padding:8px 18px;border-radius:99px;z-index:30}
