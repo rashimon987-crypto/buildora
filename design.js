@@ -73,7 +73,8 @@ function renderStore() {
       html`<button data-click="goto" data-id="${s.type}">${s.title || LABELS[s.type]}</button>`)}</nav>` : ""}
     ${visible.map(block)}
     <div data-view="contact" class="card">${shop.whatsapp ? html`<a class="btn wa" href="https://wa.me/91${shop.whatsapp}" target="_blank">Chat on WhatsApp</a>
-      <a class="btn" href="tel:+91${shop.whatsapp}">Call ${shop.whatsapp}</a>` : html`<p>Contact details coming soon.</p>`}</div>
+      <a class="btn" href="tel:+91${shop.whatsapp}">Call ${shop.whatsapp}</a>` : html`<p>Contact details coming soon.</p>`}
+      <p><a href="${onOwnDomain ? `${location.protocol}//${C.ROOT_DOMAIN}` : location.pathname}">Shop owner login</a></p></div>
     <p data-view="cart" id="empty">Your cart is empty. Add products first.</p>
     <form data-do="order" data-view="cart" id="checkout" class="card hidden">
       <h2 id="total"></h2>
