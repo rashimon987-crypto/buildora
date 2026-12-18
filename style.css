@@ -23,7 +23,7 @@ body.site{background:var(--bg);font-family:var(--font),system-ui,sans-serif}
 .site main nav button{background:transparent;color:var(--brand);padding:6px 10px}
 .site .hero{display:flex;gap:16px;flex-direction:column;justify-content:center;align-items:center;background:linear-gradient(120deg,var(--brand),var(--accent))}
 .hero-left .hero{align-items:flex-start;text-align:left}
-.site .hero img{max-width:360px;aspect-ratio:4/3}
+.site .hero img{max-width:520px;aspect-ratio:auto;height:auto}
 .icon{font-size:3rem}
 .offer{background:var(--accent);color:#111;border-radius:16px;padding:8px 16px;text-align:center}
 img.wide{aspect-ratio:16/9}
@@ -88,3 +88,29 @@ body[data-tab=shops] [data-view]:not([data-view~=shops]),
 body[data-tab=plans] [data-view]:not([data-view~=plans]),
 body[data-tab=templates] [data-view]:not([data-view~=templates]),
 body[data-tab=settings] [data-view]:not([data-view~=settings]){display:none}
+
+/* Landing page */
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0}
+.topbar span{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.topbar a{color:var(--brand);text-decoration:none}
+.topbar a.btn{color:#fff}
+.hero .btn.light{background:#fff;color:#7c3aed}
+.hero .btn.ghost{background:transparent;border:2px solid #fff}
+.hero small{opacity:.9;display:block;margin-top:8px}
+.tiles,.gallery,.steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.tiles .card,.steps .card{margin:0}
+.big{font-size:2rem}
+section h2{margin-top:32px}
+.theme{border:2px solid;border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:4px}
+.swatch{height:90px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:2.4rem}
+.plan{margin:0;text-align:center}
+.plan.pop{border:2px solid var(--brand)}
+.price{font-size:2rem;font-weight:700}
+.badge{background:var(--brand);color:#fff;border-radius:99px;padding:2px 10px}
+.num{display:inline-flex;width:28px;height:28px;border-radius:50%;background:var(--brand);color:#fff;align-items:center;justify-content:center;margin-bottom:6px}
+.compare{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
+.compare th,.compare td{padding:10px;border-bottom:1px solid #ece6f8;text-align:center}
+.compare td:first-child{text-align:left}
+details summary{cursor:pointer;font-weight:700}
+footer{text-align:center;margin:40px 0 80px;opacity:.8}
+html{scroll-behavior:smooth}
