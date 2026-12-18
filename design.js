@@ -11,6 +11,13 @@ const TEMPLATES = {
   footwear: tpl("#111827", "#f97316", "#fafaf9", "Oswald", "square", "left", "outline", "👟", "Step out in style"),
   cosmetics: tpl("#a21caf", "#fda4af", "#fdf4ff", "Cormorant Garamond", "pill", "center", "soft", "💄", "Glow your way"),
   furniture: tpl("#713f12", "#a3a380", "#faf7f2", "Poppins", "round", "left", "flat", "🛋️", "Made for your home"),
+  jewellery: tpl("#92400e", "#fbbf24", "#fffbeb", "Cormorant Garamond", "pill", "center", "soft", "💍", "Shine for every occasion"),
+  toys: tpl("#dc2626", "#2563eb", "#fefce8", "Baloo Chettan 2", "pill", "split", "shadow", "🧸", "Fun for every age"),
+  pharmacy: tpl("#0f766e", "#38bdf8", "#f0fdfa", "Nunito", "round", "left", "outline", "💊", "Health, delivered"),
+  books: tpl("#1e3a8a", "#f59e0b", "#f8fafc", "Playfair Display", "square", "left", "flat", "📚", "Stories for everyone"),
+  sports: tpl("#ea580c", "#16a34a", "#fff7ed", "Oswald", "square", "split", "shadow", "🏏", "Gear up and play"),
+  pets: tpl("#0369a1", "#f472b6", "#f0f9ff", "Nunito", "pill", "center", "soft", "🐶", "Everything for your pet"),
+  gifts: tpl("#be123c", "#a855f7", "#fff1f2", "Poppins", "pill", "center", "shadow", "🎁", "Gifts they will love"),
   general: tpl("#7c3aed", "#f59e0b", "#faf7ff", "Poppins", "round", "center", "soft", "🛍️", "Welcome to our shop"),
 };
 const BUILT_IN = Object.keys(TEMPLATES);
@@ -64,7 +71,7 @@ function renderStore() {
   const visible = d.sections.filter((s) => s.visible);
   const block = (s) => {
     if (s.type === "banner") return html`<section id="s-banner" data-view="home" class="hero">
-      <div><span class="icon">${TEMPLATES[d.template].icon}</span><h1>${s.title}</h1><p>${s.text}</p></div>
+      <div><h1>${s.title}</h1><p>${s.text}</p></div>
       ${s.image ? html`<img src="${s.image}" alt="">` : ""}</section>`;
     if (s.type === "products") return html`<section id="s-products" data-view="home products"><h2>${s.title}</h2><div id="list"></div></section>`;
     return html`<section id="s-${s.type}" data-view="${s.type === "offer" ? "home" : "home contact"}" class="${s.type === "offer" ? "offer" : "card"}"><h2>${s.title}</h2>
@@ -74,8 +81,7 @@ function renderStore() {
       html`<button data-click="goto" data-id="${s.type}">${s.title || LABELS[s.type]}</button>`)}</nav>` : ""}
     ${visible.map(block)}
     <div data-view="contact" class="card">${shop.whatsapp ? html`<a class="btn wa" href="https://wa.me/91${shop.whatsapp}" target="_blank">Chat on WhatsApp</a>
-      <a class="btn" href="tel:+91${shop.whatsapp}">Call ${shop.whatsapp}</a>` : html`<p>Contact details coming soon.</p>`}
-      <p><a href="${onOwnDomain ? `${location.protocol}//${C.ROOT_DOMAIN}` : location.pathname}">Shop owner login</a></p></div>
+      <a class="btn" href="tel:+91${shop.whatsapp}">Call ${shop.whatsapp}</a>` : html`<p>Contact details coming soon.</p>`}</div>
     <p data-view="cart" id="empty">Your cart is empty. Add products first.</p>
     <form data-do="order" data-view="cart" id="checkout" class="card hidden">
       <h2 id="total"></h2>
