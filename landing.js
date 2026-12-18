@@ -38,7 +38,7 @@ async function landingView() {
     <section class="tiles">${FEATURES.map(([i, t, d]) => html`<div class="card"><div class="big">${i}</div><b>${t}</b><p>${d}</p></div>`)}</section>
     <section id="themes"><h2>Templates for every kind of shop</h2><p>Each one is fully editable.</p>
       <div class="gallery">${Object.entries(TEMPLATES).map(([name, t]) => html`<div class="theme" style="background:${t.bg};border-color:${t.primary};font-family:'${t.font}',sans-serif">
-        <div class="swatch" style="background:linear-gradient(120deg,${t.primary},${t.accent})">${t.icon}</div><b style="text-transform:capitalize">${name}</b><small>${t.tagline}</small></div>`)}</div></section>
+        <div class="swatch" style="background:linear-gradient(120deg,${t.primary},${t.accent})">${t.icon}</div><b style="text-transform:capitalize">${name}</b><small>${t.tagline}</small><a href="?demo=${name}">▶ Live preview</a></div>`)}</div></section>
     <section><h2>Start selling in 4 steps</h2><div class="steps">${STEPS.map(([t, d], i) => html`<div class="card"><span class="num">${i + 1}</span><b>${t}</b><p>${d}</p></div>`)}</div></section>
     <section id="pricing"><h2>Simple pricing</h2><p>Monthly or yearly. ${trial ? `${trial} days free to try.` : ""}</p>
       <div class="gallery">${plans.map((p, i) => html`<div class="card plan ${i === 1 ? "pop" : ""}">${i === 1 ? html`<small class="badge">Most popular</small>` : ""}
