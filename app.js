@@ -1,7 +1,7 @@
 "use strict";
 const app = document.getElementById("app");
 const ADMIN = document.body.dataset.page === "admin"; // admin.html
-const CATEGORIES = ["fashion", "grocery", "bakery", "electronics", "mobile", "footwear", "cosmetics", "furniture", "general"];
+const CATEGORIES = ["fashion", "grocery", "bakery", "electronics", "mobile", "footwear", "cosmetics", "furniture", "jewellery", "toys", "pharmacy", "books", "sports", "pets", "gifts", "general"];
 const rupees = (p) => "₹" + (p / 100).toLocaleString("en-IN");
 
 // html`` escapes every inserted value, so shop and customer text can never run as code.
@@ -136,6 +136,7 @@ function loginView() {
       <input name="password" type="password" placeholder="Password" minlength="8" required>
       <button name="mode" value="login">Log in</button></form>`);
   }
+  if (typeof landingView === "function") return landingView();
   appTabs("guest");
   appManifest("Buildora", "#7c3aed");
   show(html`<div class="hero"><h1>Buildora</h1><p id="tagline">Your own shop website in minutes</p></div>
