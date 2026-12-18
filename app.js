@@ -196,7 +196,8 @@ async function dashboard() {
       <input name="name" placeholder="Shop name" minlength="2" maxlength="80" required>
       <input name="slug" placeholder="Web address, e.g. fashion" pattern="[a-z0-9][a-z0-9\\-]{1,30}[a-z0-9]" required>
       <small>Your site: <b>address</b>.${C.ROOT_DOMAIN} (cannot be changed later)</small>
-      <select name="category">${CATEGORIES.map((c) => html`<option>${c}</option>`)}</select>
+      <select name="category">${CATEGORIES.map((c) => html`<option ${c === (typeof chosenTemplate === "function" && chosenTemplate()) ? "selected" : ""}>${c}</option>`)}</select>
+      <label><input type="checkbox" name="samples" style="width:auto" checked> Add sample products (you can edit or hide them)</label>
       <button>Create shop</button></form>`);
   }
   shopId = shop.id;
@@ -231,7 +232,7 @@ async function dashboard() {
         <input type="hidden" name="id" value="${p.id}"><b style="flex:1">${p.name}</b>
         <input name="price" type="number" min="1" step="0.01" value="${p.price_paise / 100}" style="width:120px">
         <label><input type="checkbox" name="active" style="width:auto" ${p.active ? "checked" : ""}> Visible</label>
-        <button>Save</button></form>`)}</div>
+        <button>Save</button> <button type="button" data-click="deleteProduct" data-id="${p.id}">Delete</button></form>`)}</div>
     <div data-view="orders" class="card"><h2>Orders</h2>${orders.length ? "" : html`<p>No orders yet.</p>`}
       ${orders.map((o) => html`<form data-do="orderStatus" class="card">
         <input type="hidden" name="id" value="${o.id}">
@@ -247,8 +248,17 @@ async function dashboard() {
 }
 
 const save = async (query) => { check(await query); await dashboard(); };
+clicks.deleteProduct = async ({ id }) => {
+  if (!confirm("Delete this product?")) return;
+  check(await db.from("products").delete().eq("id", id).eq("shop_id", shopId));
+  await dashboard();
+};
 const paise = (f) => Math.round(Number(f.get("price")) * 100);
-submits.createShop = (f) => save(db.from("shops").insert({ slug: f.get("slug").trim().toLowerCase(), name: f.get("name").trim(), category: f.get("category") }));
+submits.createShop = async (f) => {
+  const row = check(await db.from("shops").insert({ slug: f.get("slug").trim().toLowerCase(), name: f.get("name").trim(), category: f.get("category") }).select("id").maybeSingle());
+  if (f.get("samples") && row && DEMO_DATA[f.get("category")]) await addSamples(row.id, f.get("category"));
+  await dashboard();
+};
 submits.updateShop = (f) => save(db.from("shops").update({ ...(f.has("whatsapp") ? { whatsapp: f.get("whatsapp").trim() } : {}), name: f.get("name").trim(), published: f.get("published") === "on" }).eq("id", shopId));
 submits.addCategory = (f) => save(db.from("categories").insert({ shop_id: shopId, name: f.get("name").trim() }));
 submits.addProduct = async (f) => {
@@ -366,6 +376,8 @@ submits.sub = (f) => adminSave(db.from("subscriptions").update({ plan_id: f.get(
 /* ---------- Start ---------- */
 addEventListener("DOMContentLoaded", async () => {
   if (new URLSearchParams(location.search).has("preview") && parent !== window) return startPreview();
+  const demo = new URLSearchParams(location.search).get("demo");
+  if (demo && typeof DEMO_DATA !== "undefined" && Object.hasOwn(DEMO_DATA, demo) && !ADMIN) { appTabs("store"); return startDemo(demo); }
   if (slug === null) return show(html`<div class="card"><h1>Shop not found</h1></div>`);
   if (!C.SUPABASE_URL || !C.SUPABASE_ANON_KEY) return show(html`<div class="card"><h1>Setup needed</h1><p>Add your Supabase URL and anon key in config.js.</p></div>`);
   if (!window.supabase) return show(html`<div class="card">Could not load. Check your internet and refresh.</div>`);
