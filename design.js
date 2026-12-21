@@ -48,6 +48,7 @@ function cleanDesign(raw, shop) {
     sections: sections.map((s) => ({
       type: s.type, visible: s.type === "products" || !!s.visible,
       title: str(s.title ?? defaults[s.type][0], 80), text: str(s.text ?? defaults[s.type][1], 600), image: image(s.image),
+      images: s.type === "banner" ? [...(Array.isArray(s.images) ? s.images : []), ...(s.image ? [s.image] : [])].map(image).filter(Boolean).filter((u, i, all) => all.indexOf(u) === i).slice(0, 6) : [],
     })),
   };
 }
@@ -59,43 +60,6 @@ function useFont(font) {
   link.href = `https://fonts.googleapis.com/css2?family=${font.replace(/ /g, "+")}:wght@400;700&display=swap`;
   document.head.append(link);
 }
-
-function renderStore() {
-  const { shop } = store;
-  const d = cleanDesign(shop.design, shop);
-  useFont(d.font);
-  const root = document.documentElement.style;
-  root.setProperty("--brand", d.primary); root.setProperty("--accent", d.accent); root.setProperty("--bg", d.bg);
-  root.setProperty("--font", `"${d.font}"`);
-  document.body.className = `site btn-${d.buttons} hero-${d.hero} card-${d.card} cols-${d.columns}${d.animate ? " animate" : ""}`;
-  const visible = d.sections.filter((s) => s.visible);
-  const block = (s) => {
-    if (s.type === "banner") return html`<section id="s-banner" data-view="home" class="hero">
-      <div><h1>${s.title}</h1><p>${s.text}</p></div>
-      ${s.image ? html`<img src="${s.image}" alt="">` : ""}</section>`;
-    if (s.type === "products") return html`<section id="s-products" data-view="home products"><h2>${s.title}</h2><div id="list"></div></section>`;
-    return html`<section id="s-${s.type}" data-view="${s.type === "offer" ? "home" : "home contact"}" class="${s.type === "offer" ? "offer" : "card"}"><h2>${s.title}</h2>
-      <p style="white-space:pre-line">${s.text}</p>${s.image ? html`<img class="wide" src="${s.image}" alt="">` : ""}</section>`;
-  };
-  show(html`${d.menu ? html`<nav><b>${shop.name}</b>${visible.filter((s) => s.type !== "banner").map((s) =>
-      html`<button data-click="goto" data-id="${s.type}">${s.title || LABELS[s.type]}</button>`)}</nav>` : ""}
-    ${visible.map(block)}
-    <div data-view="contact" class="card">${shop.whatsapp ? html`<a class="btn wa" href="https://wa.me/91${shop.whatsapp}" target="_blank">Chat on WhatsApp</a>
-      <a class="btn" href="tel:+91${shop.whatsapp}">Call ${shop.whatsapp}</a>` : html`<p>Contact details coming soon.</p>`}</div>
-    <p data-view="cart" id="empty">Your cart is empty. Add products first.</p>
-    <form data-do="order" data-view="cart" id="checkout" class="card hidden">
-      <h2 id="total"></h2>
-      <input name="name" placeholder="Your name" minlength="2" maxlength="80" required>
-      <input name="phone" placeholder="10-digit mobile number" inputmode="tel" required>
-      <textarea name="address" placeholder="House name, street, place, PIN code" minlength="8" maxlength="400" required></textarea>
-      <button>${shop.whatsapp ? "Order on WhatsApp" : "Place order (pay on delivery)"}</button>
-    </form>
-    <div data-view="cart" id="notice"></div>`);
-  appTabs("store");
-  appManifest(shop.name, d.primary, slug);
-  drawCart();
-}
-clicks.goto = ({ id }) => { clicks.tab({ id: "home" }); document.getElementById("s-" + id)?.scrollIntoView({ behavior: "smooth" }); };
 
 /* ---------- Preview frame ---------- */
 function startPreview() {
@@ -117,8 +81,8 @@ const WIDTHS = { mobile: 390, tablet: 768, desktop: 1200 };
 clicks.editor = async () => {
   const shop = check(await db.from("shops").select("*").eq("id", shopId).maybeSingle());
   if (!shop.design) return alert("Run upgrade2.sql in Supabase first.");
-  const categories = check(await db.from("categories").select("id,name").eq("shop_id", shopId).order("name"));
-  const products = check(await db.from("products").select("id,name,price_paise,image_url,category_id").eq("shop_id", shopId).eq("active", true));
+  const categories = check(await db.from("categories").select("*").eq("shop_id", shopId).order("name"));
+  const products = check(await db.from("products").select("*").eq("shop_id", shopId).eq("active", true));
   await loadTemplates();
   edit = { shop, categories, products, design: cleanDesign(shop.design, shop), device: "mobile", dirty: false };
   const settings = (await db.from("settings").select("*").maybeSingle()).data;
@@ -148,8 +112,11 @@ function drawEditor() {
           ${s.type === "products" ? "" : html`<label><input type="checkbox" data-sec="${i}" data-key="visible" style="width:auto" ${s.visible ? "checked" : ""}> Show</label>`}
           <input data-sec="${i}" data-key="title" value="${s.title}" placeholder="Heading" maxlength="80">
           ${s.type === "products" ? "" : html`<textarea data-sec="${i}" data-key="text" maxlength="600" placeholder="Text">${s.text}</textarea>
-            <label>Photo<input type="file" accept="image/*" data-sec="${i}"></label>
-            ${s.image ? html`<button data-click="noImage" data-i="${i}">Remove photo</button>` : ""}`}
+            ${s.type === "banner" ? html`<small>Banner photos (slider, up to 6)</small>
+              <div class="row">${s.images.map((u, j) => html`<span><img src="${u}" alt="" style="width:64px;height:40px;object-fit:cover;border-radius:8px"><button type="button" data-click="noImage" data-i="${i}" data-j="${j}">✕</button></span>`)}</div>
+              ${s.images.length < 6 ? html`<label>Add photo<input type="file" accept="image/*" data-sec="${i}"></label>` : ""}`
+            : html`<label>Photo<input type="file" accept="image/*" data-sec="${i}"></label>
+              ${s.image ? html`<button data-click="noImage" data-i="${i}">Remove photo</button>` : ""}`}`}
         </div>`)}</div>
     </div>
     <div class="preview"><div class="row">${Object.keys(WIDTHS).map((w) => html`<button data-click="device" data-id="${w}">${w}</button>`)}</div>
@@ -202,7 +169,11 @@ async function uploadPhoto(file) {
 document.addEventListener("change", async (e) => {
   const t = e.target;
   if (!edit || t.type !== "file" || !t.dataset.sec || !t.files[0]) return;
-  try { edit.design.sections[t.dataset.sec].image = await uploadPhoto(t.files[0]); changed(true); }
+  try {
+    const url = await uploadPhoto(t.files[0]), sec = edit.design.sections[t.dataset.sec];
+    if (sec.type === "banner") sec.images = [...sec.images, url].slice(0, 6); else sec.image = url;
+    changed(true);
+  }
   catch (err) { alert(err.message); }
 });
 
@@ -234,7 +205,11 @@ document.addEventListener("pointerup", (e) => {
 document.addEventListener("pointercancel", () => { dragging?.classList.remove("dragging"); dragging = null; });
 
 clicks.move = ({ i, by }) => { if (moveSection(Number(i), Number(i) + Number(by))) changed(true); };
-clicks.noImage = ({ i }) => { edit.design.sections[i].image = ""; changed(true); };
+clicks.noImage = ({ i, j }) => {
+  const sec = edit.design.sections[i];
+  if (sec.type === "banner") { sec.images = sec.images.filter((_, k) => k !== Number(j)); sec.image = ""; } else sec.image = "";
+  changed(true);
+};
 clicks.device = ({ id }) => { edit.device = id; sizePreview(); };
 clicks.template = ({ id }) => {
   const { sections, menu, animate, columns } = edit.design;
