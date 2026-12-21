@@ -19,15 +19,19 @@ const DEMO_DATA = {
   general: ["My Shop", ["Popular", "New"], ["Popular|Best Seller|499", "Popular|Combo Pack|899", "Popular|Daily Use Item|199", "New|New Arrival|599", "New|Festival Special|749", "New|Limited Offer|399"]],
 };
 
+const DEMO_SIZES = { fashion: ["S", "M", "L", "XL"], footwear: ["6", "7", "8", "9", "10"] };
+const DEMO_COLORS = { fashion: ["black", "navy", "maroon"], footwear: ["black", "white"], mobile: ["black", "blue"], furniture: ["brown", "white"] };
+const demoMrp = (price, i) => (i % 3 === 2 ? null : Math.ceil((price * (1.25 + (i % 3) * 0.2)) / 10) * 10);
 const tile = (emoji, color) => "data:image/svg+xml," + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="${color}"/><text x="50" y="66" font-size="48" text-anchor="middle">${emoji}</text></svg>`);
 
 function demoStore(name) {
   const [label, cats, items] = DEMO_DATA[name], t = TEMPLATES[name];
-  const categories = cats.map((n, i) => ({ id: "c" + i, name: n }));
+  const categories = cats.map((n, i) => ({ id: "c" + i, name: n, image_url: tile(t.icon, i % 2 ? t.accent + "55" : t.primary + "33") }));
   const products = items.map((line, i) => {
     const [cat, pname, price] = line.split("|");
-    return { id: "p" + i, name: pname, price_paise: Number(price) * 100, category_id: "c" + cats.indexOf(cat), image_url: tile(t.icon, i % 2 ? t.accent + "55" : t.primary + "33") };
+    return { id: "p" + i, name: pname, price_paise: Number(price) * 100, mrp_paise: demoMrp(Number(price), i) && demoMrp(Number(price), i) * 100,
+      sizes: DEMO_SIZES[name] || [], colors: DEMO_COLORS[name] || [], category_id: "c" + cats.indexOf(cat), image_url: tile(t.icon, i % 2 ? t.accent + "55" : t.primary + "33") };
   });
   const design = { template: name, sections: [
     { type: "banner", visible: true, title: label, text: t.tagline }, { type: "offer", visible: true, title: "Festival offer", text: "Free delivery on orders above ₹999" },
@@ -55,9 +59,12 @@ async function addSamples(shopId, name) {
   const [, cats, items] = DEMO_DATA[name];
   await db.from("shops").update({ design: { template: name }, theme_color: TEMPLATES[name].primary }).eq("id", shopId);
   const made = (await db.from("categories").insert(cats.map((n) => ({ shop_id: shopId, name: n }))).select("id,name")).data || [];
-  await db.from("products").insert(items.map((line) => {
+  const rows = items.map((line, i) => {
     const [cat, pname, price] = line.split("|");
-    return { shop_id: shopId, name: pname, price_paise: Number(price) * 100, category_id: made.find((c) => c.name === cat)?.id || null };
-  }));
+    return { shop_id: shopId, name: pname, price_paise: Number(price) * 100, category_id: made.find((c) => c.name === cat)?.id || null,
+      mrp_paise: demoMrp(Number(price), i) && demoMrp(Number(price), i) * 100, sizes: DEMO_SIZES[name] || [], colors: DEMO_COLORS[name] || [] };
+  });
+  const { error } = await db.from("products").insert(rows); // before upgrade8.sql the new columns do not exist
+  if (error) await db.from("products").insert(rows.map(({ mrp_paise, sizes, colors, ...basic }) => basic));
   try { localStorage.removeItem("buildora-template"); } catch {}
 }
