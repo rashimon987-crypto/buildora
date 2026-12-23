@@ -31,7 +31,7 @@ async function decorateHome() {
 
 /* ---------- Chat ---------- */
 let chatShop = null;
-const chatBox = (id, title) => html`<h2>${title}</h2><div id="chatlog" data-shop="${id}">Loading…</div>
+const chatBox = (id, title) => html`<h2>💬 ${title}</h2><div id="chatlog" data-shop="${id}">Loading…</div>
   <form data-do="send" class="row"><input type="hidden" name="shop" value="${id}">
     <input name="body" placeholder="Type a message" maxlength="1000" autocomplete="off" required style="flex:1;width:auto"><button>Send</button></form>`;
 
