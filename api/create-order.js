@@ -13,7 +13,11 @@ export default {
       const [plan] = await supa(`/rest/v1/plans?id=eq.${encodeURIComponent(plan_id)}&select=*`);
       if (!shop || !plan) return json({ error: "Shop or plan not found" }, 404);
       // The price always comes from the database, never from the browser.
-      const amount = period === "year" ? plan.yearly_paise : plan.monthly_paise;
+      let amount = period === "year" ? plan.yearly_paise : plan.monthly_paise;
+      if (period === "month" && plan.intro_paise) { // first-month offer, once per shop
+        const paid = await supa(`/rest/v1/payments?shop_id=eq.${shop.id}&status=eq.paid&select=id&limit=1`);
+        if (!paid.length) amount = plan.intro_paise;
+      }
       const res = await fetch("https://api.razorpay.com/v1/orders", {
         method: "POST",
         headers: {
@@ -35,4 +39,3 @@ export default {
     }
   },
 };
-
