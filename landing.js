@@ -42,7 +42,7 @@ async function landingView() {
     <section><h2>Start selling in 4 steps</h2><div class="steps">${STEPS.map(([t, d], i) => html`<div class="card"><span class="num">${i + 1}</span><b>${t}</b><p>${d}</p></div>`)}</div></section>
     <section id="pricing"><h2>Simple pricing</h2><p>Monthly or yearly. ${trial ? `${trial} days free to try.` : ""}</p>
       <div class="gallery">${plans.map((p, i) => html`<div class="card plan ${i === 1 ? "pop" : ""}">${i === 1 ? html`<small class="badge">Most popular</small>` : ""}
-        <h3>${p.name}</h3><div class="price">${rupees(p.monthly_paise)}<small>/month</small></div>
+        <h3>${p.name}</h3>${p.intro_paise ? html`<p class="offerchip">🎉 First month only ${rupees(p.intro_paise)}</p>` : ""}<div class="price">${rupees(p.monthly_paise)}<small>/month</small></div>
         <p>or ${rupees(p.yearly_paise)} / year</p><p>${p.features}</p>
         <p>${p.product_limit ? `Up to ${p.product_limit} products` : "Unlimited products"}</p><a class="btn" href="#join">Choose ${p.name}</a></div>`)}</div></section>
     <section><h2>Why Buildora</h2><table class="compare"><tr><th></th><th>Buildora</th><th>Custom developer</th></tr>
