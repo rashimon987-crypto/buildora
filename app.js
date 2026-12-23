@@ -2,6 +2,7 @@
 const app = document.getElementById("app");
 const ADMIN = document.body.dataset.page === "admin"; // admin.html
 const CATEGORIES = ["fashion", "grocery", "bakery", "electronics", "mobile", "footwear", "cosmetics", "furniture", "jewellery", "toys", "pharmacy", "books", "sports", "pets", "gifts", "general"];
+const ORDER_STATUSES = ["new", "confirmed", "packed", "shipped", "delivered", "cancelled"];
 const rupees = (p) => "₹" + (p / 100).toLocaleString("en-IN");
 
 // html`` escapes every inserted value, so shop and customer text can never run as code.
@@ -72,6 +73,7 @@ async function loadStore() {
   const categories = check(await db.from("categories").select("*").eq("shop_id", shop.id).order("name"));
   const products = check(await db.from("products").select("*").eq("shop_id", shop.id).order("created_at", { ascending: false }));
   await loadTemplates();
+  if (typeof refreshMe === "function") await refreshMe();
   store = { shop, categories, products };
   document.title = shop.name;
   renderStore();
@@ -113,7 +115,7 @@ submits.auth = async (f) => {
 clicks.forgot = async () => {
   const email = document.querySelector("[name=email]").value.trim();
   if (!email) return alert("Type your email first, then tap Forgot password.");
-  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname + location.search });
   alert(error ? error.message : "Check your email for the reset link.");
 };
 function resetView() {
@@ -122,9 +124,9 @@ function resetView() {
 }
 submits.newPassword = async (f) => {
   check(await db.auth.updateUser({ password: f.get("password") }));
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + location.search);
   alert("Password changed.");
-  await dashboard();
+  await (slug ? loadStore() : dashboard());
 };
 clicks.logout = async () => {
   try { await db.auth.signOut({ scope: "local" }); }
@@ -162,23 +164,28 @@ async function dashboard() {
       .order("created_at", { ascending: false }).limit(50).then(check),
     billingCard(shopId),
   ]);
-  show(html`<div class="row"><h1>${shop.name}</h1><button data-click="logout">Log out</button></div>
-    <p data-view="shop">${shop.published ? html`<a href="${site}" target="_blank">${site}</a>` : "Not published yet. Tick Published below."}</p>
+  const newOrders = orders.filter((o) => o.status === "new").length;
+  show(html`<div class="dashhead"><div class="row"><div><small>Welcome back 👋</small><h1>${shop.name}</h1></div><button class="glass" data-click="logout">Log out</button></div>
+      <p><span class="live ${shop.published && !shop.suspended ? "on" : ""}">${shop.published && !shop.suspended ? "● Live" : "● Not live"}</span></p>
+      <div data-view="shop">${shop.published ? html`<a class="btn light" href="${site}" target="_blank">🌐 Open my shop</a> <button type="button" class="glass" data-click="copy" data-url="${site}">🔗 Copy link</button>
+        <p class="sitelink">${site}</p>` : html`<p>Your shop is not published yet. Tick <b>Published</b> below and press Save.</p>`}</div>
+      <div class="stats" data-view="shop"><div class="stat s1"><b>${products.length}</b><small>Products</small></div><div class="stat s2"><b>${categories.length}</b><small>Categories</small></div>
+        <div class="stat s3"><b>${orders.length}</b><small>Orders</small></div><div class="stat s4"><b>${newOrders}</b><small>New orders</small></div></div></div>
     ${shop.suspended ? html`<p data-view="shop" class="error">This shop is suspended by the admin. It is hidden from customers.</p>` : ""}
     ${billing}
-    <form data-do="updateShop" data-view="shop" class="card"><h2>Website</h2>
+    <form data-do="updateShop" data-view="shop" class="card c-violet"><h2>🌐 Website</h2>
       <input name="name" value="${shop.name}" required>
       ${shop.whatsapp === undefined ? "" : html`<label>WhatsApp number for orders<input name="whatsapp" inputmode="tel" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="10 digits" value="${shop.whatsapp}"></label>`}
             <label><input type="checkbox" name="published" style="width:auto" ${shop.published ? "checked" : ""}> Published</label>
       <div><button>Save</button> <button type="button" data-click="editor">🎨 Design editor</button></div></form>
-    <div data-view="products" class="card"><h2>Categories</h2><p>${categories.map((c) => c.name).join(", ") || "None yet"}</p>
+    <div data-view="products" class="card c-pink"><h2>🗂️ Categories</h2><p>${categories.map((c) => c.name).join(", ") || "None yet"}</p>
       <form data-do="addCategory"><input name="name" placeholder="New category" required>
         <label>Round photo (optional)<input name="photo" type="file" accept="image/*"></label><button>Add category</button></form>
       ${categories.map((c) => html`<form data-do="catPhoto" class="row"><input type="hidden" name="id" value="${c.id}">
         <b style="flex:1">${c.name}</b>${c.image_url ? html`<img src="${c.image_url}" alt="" style="width:40px;height:40px;border-radius:50%;object-fit:cover">` : ""}
         <input name="photo" type="file" accept="image/*" style="width:auto" required><button>Save photo</button>
         <button type="button" data-click="deleteCategory" data-id="${c.id}">Delete</button></form>`)}</div>
-    <div data-view="products" class="card"><h2>Products</h2>
+    <div data-view="products" class="card c-amber"><h2>📦 Products</h2>
       <form data-do="addProduct">
         <input name="name" placeholder="Product name" required>
         <input name="price" type="number" min="1" step="0.01" placeholder="Selling price in ₹" required>
@@ -195,21 +202,27 @@ async function dashboard() {
         <input name="sizes" value="${(p.sizes || []).join(",")}" placeholder="Sizes" style="width:130px"><input name="colors" value="${(p.colors || []).join(",")}" placeholder="Colours" style="width:150px">`}
         <label><input type="checkbox" name="active" style="width:auto" ${p.active ? "checked" : ""}> Visible</label>
         <button>Save</button> <button type="button" data-click="deleteProduct" data-id="${p.id}">Delete</button></form>`)}</div>
-    <div data-view="orders" class="card"><h2>Orders</h2>${orders.length ? "" : html`<p>No orders yet.</p>`}
-      ${orders.map((o) => html`<form data-do="orderStatus" class="card">
+    <div data-view="orders" class="card c-green"><h2>🧾 Orders</h2>${orders.length ? "" : html`<p>No orders yet.</p>`}
+      ${orders.map((o) => html`<form data-do="orderStatus" class="card ocard">
         <input type="hidden" name="id" value="${o.id}">
-        <b>${o.customer_name}</b> · ${o.phone} · ${rupees(o.total_paise)}
-        <div>${o.address}</div><div>${o.order_items.map((i) => `${i.product_name}${i.variant ? ` (${i.variant})` : ""} × ${i.qty}`).join(", ")}</div>
-        <div class="row"><select name="status" style="width:160px">${["new", "confirmed", "delivered", "cancelled"].map((s) =>
-          html`<option ${o.status === s ? "selected" : ""}>${s}</option>`)}</select><button>Update</button></div>
+        <div class="row"><b>${o.customer_name}</b><span class="stchip st-${o.status}">${o.status}</span></div>
+        <small>#${o.id.slice(0, 8)} · ${new Date(o.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small>
+        <div>📞 ${o.phone} · <b>${rupees(o.total_paise)}</b></div>
+        <div>📍 ${o.address}</div><div>${o.order_items.map((i) => `${i.product_name}${i.variant ? ` (${i.variant})` : ""} × ${i.qty}`).join(", ")}</div>
+        <div class="row"><select name="status" style="width:160px">${ORDER_STATUSES.map((s) =>
+          html`<option ${o.status === s ? "selected" : ""}>${s}</option>`)}</select><button>Update</button>
+          <a class="btn wa" target="_blank" href="${`https://wa.me/91${o.phone}?text=${encodeURIComponent(`Hi ${o.customer_name}, your order #${o.id.slice(0, 8)} from ${shop.name} is now: ${o.status}.`)}`}">💬 Tell customer</a></div>
       </form>`)}</div>`);
-  app.insertAdjacentHTML("beforeend", String(html`<div data-view="chat" class="card">${chatBox(shopId, "Chat with Buildora")}</div>`));
+  app.insertAdjacentHTML("beforeend", String(html`<div data-view="chat" class="card c-sky">${chatBox(shopId, "Chat with Buildora")}</div>`));
   appTabs("owner");
   decorateHome();
   refreshChat();
 }
 
 const save = async (query) => { check(await query); await dashboard(); };
+clicks.copy = async ({ url }) => {
+  try { await navigator.clipboard.writeText(url); alert("Link copied. Share it on WhatsApp!"); } catch { prompt("Copy this link:", url); }
+};
 clicks.deleteProduct = async ({ id }) => {
   if (!confirm("Delete this product?")) return;
   check(await db.from("products").delete().eq("id", id).eq("shop_id", shopId));
@@ -261,7 +274,7 @@ async function billingCard(id) {
   const warning = left <= 0 && Date.now() >= graceEnd ? "Expired. Your shop website is hidden until you renew. Your data is safe."
     : left <= 0 ? `Expired. Renew before ${day(graceEnd)} to keep your website online.`
     : left < 7 * DAY ? `Renew soon: your plan ends on ${day(sub.ends_at)}.` : "";
-  return html`<div data-view="shop" class="card"><h2>Subscription</h2>
+  return html`<div data-view="shop" class="card c-blue"><h2>💳 Subscription</h2>
     <p>Plan: <b>${plans.find((p) => p.id === sub.plan_id)?.name}</b> · valid until ${day(sub.ends_at)}</p>
     ${warning ? html`<p class="error">${warning}</p>` : ""}
     ${waiting ? html`<p class="card">⏳ Your UPI payment is waiting for admin approval.</p>` : ""}<div id="upibox"></div>
@@ -358,7 +371,7 @@ addEventListener("DOMContentLoaded", async () => {
   if (typeof renderStore !== "function" || typeof appTabs !== "function" || typeof loadTemplates !== "function")
     return show(html`<div class="card error">A website file is missing. Upload design.js, pwa.js, extras.js and the new HTML file.</div>`);
   const recovering = location.hash.includes("type=recovery");
-  db = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, slug ? { auth: { persistSession: false } } : {});
+  db = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, slug ? { auth: { persistSession: true, storageKey: "buildora-customer" } } : {});
   try {
     if (recovering) { await db.auth.getSession(); return resetView(); }
     await (slug ? loadStore() : dashboard());
