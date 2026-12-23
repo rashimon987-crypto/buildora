@@ -1,6 +1,7 @@
 "use strict";
 // App-style shop website: header, slider, categories, products, search, cart, account.
 let D, catView = null, picks = {}, slideTimer = 0, drawerOpen = false;
+let me = null, authMode = "login", orderTimer = 0;   // customer account on this shop
 
 const pct = (p) => (p.mrp_paise > p.price_paise ? Math.round(100 - (p.price_paise * 100) / p.mrp_paise) : 0);
 const colorOk = (c) => CSS.supports("color", c);
@@ -13,6 +14,75 @@ function toast(msg) {
   document.body.append(t);
   setTimeout(() => t.remove(), 1800);
 }
+async function refreshMe() {
+  if (!db) return;
+  const { data } = await db.auth.getSession();
+  me = data?.session?.user || null;
+}
+const meta = () => me?.user_metadata || {};
+const myName = () => meta().name || (me?.email || "").split("@")[0] || "there";
+const dateOf = (d) => new Date(d).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+const TRACK = [["new", "Placed", "🧾"], ["confirmed", "Confirmed", "✅"], ["packed", "Packed", "📦"], ["shipped", "On the way", "🚚"], ["delivered", "Delivered", "🎉"]];
+const stLabel = (s) => (s === "cancelled" ? "Cancelled" : (TRACK.find((t) => t[0] === s) || [0, s])[1]);
+function orderCard(o) {
+  const at = TRACK.findIndex((t) => t[0] === o.status), gone = o.status === "cancelled";
+  return html`<div class="card ocard ${gone ? "gone" : ""}"><div class="row"><b>Order #${o.id.slice(0, 8)}</b><span class="stchip st-${o.status}">${stLabel(o.status)}</span></div>
+    <small>${dateOf(o.created_at)} · <b>${rupees(o.total_paise)}</b></small>
+    ${gone ? html`<p class="error">This order was cancelled.</p>`
+      : html`<ol class="track">${TRACK.map(([, label, icon], i) => html`<li class="${i < at ? "done" : i === at ? "now" : ""}"><span>${i <= at ? icon : ""}</span><small>${label}</small></li>`)}</ol>`}
+    <div class="oitems">${o.order_items.map((i) => html`<div>${i.product_name}${i.variant ? html` <small>(${i.variant})</small>` : ""} × ${i.qty}</div>`)}</div>
+    ${o.status_at ? html`<small>Last update: ${dateOf(o.status_at)}</small>` : ""}
+    <div class="row">${o.status === "new" ? html`<button type="button" class="danger" data-click="cancelOrder" data-id="${o.id}">Cancel order</button>` : ""}
+      ${store.shop.whatsapp ? html`<a class="btn wa" target="_blank" href="${`https://wa.me/91${store.shop.whatsapp}?text=${encodeURIComponent(`Hi, about my order #${o.id.slice(0, 8)}`)}`}">💬 Ask the shop</a>` : ""}</div></div>`;
+}
+async function loadMyOrders() {
+  if (!me || !db || !document.getElementById("myorders")) return;
+  const { data, error } = await db.from("orders")
+    .select("id,status,status_at,total_paise,created_at,order_items(product_name,variant,qty,price_paise)")
+    .eq("shop_id", store.shop.id).eq("customer_id", me.id).order("created_at", { ascending: false }).limit(30);
+  const box = document.getElementById("myorders");
+  if (!box) return; // customer left this page while loading
+  box.innerHTML = error ? html`<p class="error">${/customer_id|status_at/.test(error.message) ? "Order tracking is not set up yet. The shop owner must run upgrade9.sql." : error.message}</p>`
+    : data.length ? html`${data.map(orderCard)}` : html`<p class="empty">No orders yet. Your orders will appear here with live status.</p>`;
+}
+const acctCard = () => {
+  if (!db) return html`<div class="card acct"><h2>👤 Customer account</h2><p>This is a demo shop. On a real shop, customers log in to track their orders.</p></div>`;
+  if (me) return html`<div class="card acct hi"><span class="avatar">${myName()[0].toUpperCase()}</span><div style="flex:1;min-width:0"><b>Hi, ${myName()} 👋</b><small>${me.email}</small></div>
+      <button type="button" class="glass" data-click="custLogout">Log out</button></div>
+    <h2 class="center">🧾 My orders</h2><div id="myorders"><p class="empty">Loading your orders…</p></div>`;
+  const up = authMode === "signup";
+  return html`<div class="card acct auth"><h2>${up ? "Create your account" : "Welcome back!"}</h2><p>Log in to track your orders and check out faster.</p>
+    <div class="seg"><button type="button" class="${up ? "" : "on"}" data-click="authmode" data-v="login">Log in</button><button type="button" class="${up ? "on" : ""}" data-click="authmode" data-v="signup">Sign up</button></div>
+    <form data-do="custAuth"><input type="hidden" name="mode" value="${authMode}">
+      ${up ? html`<input name="name" placeholder="Your name" minlength="2" maxlength="80" required><input name="phone" placeholder="10-digit mobile number" inputmode="tel" required>` : ""}
+      <input name="email" type="email" placeholder="Email" autocomplete="email" required>
+      <input name="password" type="password" placeholder="Password (8+ characters)" minlength="8" autocomplete="${up ? "new-password" : "current-password"}" required>
+      <button>${up ? "Create account" : "Log in"}</button></form>
+    ${up ? "" : html`<button type="button" class="link" data-click="forgot">Forgot password?</button>`}</div>`;
+};
+submits.custAuth = async (f) => {
+  const creds = { email: f.get("email").trim(), password: f.get("password") };
+  if (f.get("mode") === "signup") {
+    const name = f.get("name").trim(), phone = f.get("phone").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+    if (name.length < 2) throw new Error("Please enter your name.");
+    if (!/^[6-9]\d{9}$/.test(phone)) throw new Error("Please enter a 10-digit mobile number.");
+    const data = check(await db.auth.signUp({ ...creds, options: { data: { name, phone }, emailRedirectTo: location.origin + location.pathname + location.search } }));
+    if (!data.session) { authMode = "login"; drawStage(); return alert("Almost done! Check your email and tap the confirm link, then log in."); }
+  } else check(await db.auth.signInWithPassword(creds));
+  await refreshMe();
+  drawStage();
+  toast("Welcome, " + myName() + "!");
+};
+clicks.authmode = ({ v }) => { authMode = v === "signup" ? "signup" : "login"; drawStage(); };
+clicks.custLogout = async () => {
+  try { await db.auth.signOut({ scope: "local" }); } finally { me = null; drawStage(); scrollTo(0, 0); }
+};
+clicks.cancelOrder = async ({ id }) => {
+  if (!confirm("Cancel this order?")) return;
+  check(await db.rpc("cancel_my_order", { p_order: id }));
+  toast("Order cancelled");
+  await loadMyOrders();
+};
 const redraw = () => { const y = scrollY; drawStage(); scrollTo(0, y); };
 
 const photo = (p) => (p.image_url ? html`<img src="${p.image_url}" alt="${p.name}" loading="lazy">` : html`<div class="noimg">${sIcon()}</div>`);
@@ -61,13 +131,16 @@ const views = {
   search: () => html`<input id="q" type="search" class="bigsearch" placeholder="🔍 Search products" value="${query}" autocomplete="off"><div id="results"></div>`,
   cart: () => html`<div id="lines"></div>
     <form data-do="order" id="checkout" class="card hidden"><h2 id="total"></h2>
-      <input name="name" placeholder="Your name" minlength="2" maxlength="80" required>
-      <input name="phone" placeholder="10-digit mobile number" inputmode="tel" required>
-      <textarea name="address" placeholder="House name, street, place, PIN code" minlength="8" maxlength="400" required></textarea>
+      ${!db ? "" : me ? html`<p class="trackok">✅ Logged in as <b>${myName()}</b>. You can track this order in Account.</p>`
+        : html`<div class="trackpromo"><b>🔐 Log in to track your order</b><small>Follow it live: Placed → Packed → On the way → Delivered.</small><button type="button" data-click="tab" data-id="account">Log in / Sign up</button></div>`}
+      <input name="name" placeholder="Your name" minlength="2" maxlength="80" value="${meta().name || ""}" required>
+      <input name="phone" placeholder="10-digit mobile number" inputmode="tel" value="${meta().phone || ""}" required>
+      <textarea name="address" placeholder="House name, street, place, PIN code" minlength="8" maxlength="400" required>${meta().address || ""}</textarea>
       <button>${store.shop.whatsapp ? "Order on WhatsApp" : "Place order (pay on delivery)"}</button></form><div id="notice"></div>`,
   account() {
     const sh = store.shop, about = sSection("about"), contact = sSection("contact");
-    return html`<div class="card"><h2>${sh.name}</h2><p>${sIcon()} ${TEMPLATES[D.template]?.tagline || ""}</p></div>
+    return html`${acctCard()}
+      <div class="card"><h2>${sh.name}</h2><p>${sIcon()} ${TEMPLATES[D.template]?.tagline || ""}</p></div>
       ${about?.visible ? html`<div class="card"><h2>${about.title}</h2><p style="white-space:pre-line">${about.text}</p></div>` : ""}
       <div class="card"><h2>${contact?.title || "Contact us"}</h2>${contact?.visible && contact.text ? html`<p style="white-space:pre-line">${contact.text}</p>` : ""}
         ${sh.whatsapp ? html`<a class="btn wa" href="https://wa.me/91${sh.whatsapp}" target="_blank">Chat on WhatsApp</a> <a class="btn" href="tel:+91${sh.whatsapp}">Call ${sh.whatsapp}</a>` : html`<p>Contact details coming soon.</p>`}</div>
@@ -77,12 +150,13 @@ const views = {
 let query = "";
 
 function drawStage() {
-  clearInterval(slideTimer);
+  clearInterval(slideTimer); clearInterval(orderTimer);
   const tab = document.body.dataset.tab || "home", stage = document.getElementById("stage");
   if (!stage || !views[tab]) return;
   stage.innerHTML = views[tab]();
   if (tab === "home") startSlider();
   if (tab === "cart") drawLines();
+  if (tab === "account" && me && db) { loadMyOrders(); orderTimer = setInterval(loadMyOrders, 30000); }
   if (tab === "search") { drawResults(); document.getElementById("q")?.focus(); }
 }
 
@@ -192,10 +266,16 @@ submits.order = async (f, form) => {
   const sent = items.map((l) => ({ name: l.p.name, variant: variantOf(l), qty: l.qty, price_paise: l.p.price_paise }));
   cart = {}; form.reset(); notice = "Order placed. Reference: " + ref;
   drawLines();
+  const track = me ? html`<button type="button" data-click="tab" data-id="account">📍 Track my order</button>` : "";
+  if (me) { // remember details for next time
+    me.user_metadata = { ...meta(), ...details };
+    db.auth.updateUser({ data: details }).catch(() => {});
+  }
+  const box = document.getElementById("notice");
   if (store.shop.whatsapp) {
     const link = whatsappLink(store.shop, sent, details, ref);
-    document.getElementById("notice").innerHTML = html`<div class="card"><p>Order saved. Reference: ${ref}. Now send it to the shop.</p>
-      <a class="btn wa" href="${link}">Send order on WhatsApp</a></div>`;
+    box.innerHTML = html`<div class="card ok"><h2>🎉 Order saved!</h2><p>Reference: ${ref}. Now send it to the shop on WhatsApp.</p>
+      <a class="btn wa" href="${link}">Send order on WhatsApp</a> ${track}</div>`;
     location.href = link;
-  }
+  } else box.innerHTML = html`<div class="card ok"><h2>🎉 Order placed!</h2><p>Reference: ${ref}. The shop will contact you soon.</p>${track}</div>`;
 };
